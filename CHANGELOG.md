@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2 - 2026-11-30
+
+- Optional in-editor watcher (Tools > Unity VRC MCP > Auto-close one-button dialogs, off by default; or
+  `unity_dialog {action: "autoclose", enabled: true}`). It closes OK-only notices such as VRCFury's "Mobile Sync"
+  warning even when no tool call is running, for example during a manual upload, and copies their text to the Console.
+  `unity_status` lists the recent ones.
+- Fixed: closing one-button dialogs automatically (1.3.1, during `play_mode`, `vrc_build` and `vrc_upload`) could also
+  press Cancel on Unity's own busy and progress windows ("Compiling Scripts (busy for ...)"), which have a single Cancel
+  button, and cancel the compile or build. Only OK/Close buttons are pressed now, and never on a window with a
+  progress bar.
+
 ## 1.3.1 - 2026-11-20
 
 - Native Unity dialogs that block the editor (SDK, VRCFury and NDMF error boxes, `EditorUtility.DisplayDialog`) are read

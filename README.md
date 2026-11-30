@@ -124,6 +124,15 @@ Without `platforms`, `vrc_upload` uploads for the editor's current build target.
 All tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`), so clients can tell the
 read-only ones from those that change the project or VRChat.
 
+## Dialogs that block Unity
+
+Unity's native dialogs (SDK and VRCFury error boxes, `EditorUtility.DisplayDialog`) freeze the editor until someone
+clicks them. On Windows the MCP server reads them from outside Unity: a tool call that runs into one reports its text
+at once, and `unity_dialog` lists them or presses a button. `play_mode`, `vrc_build` and `vrc_upload` close OK-only
+notices themselves. **Tools > Unity VRC MCP > Auto-close one-button dialogs** (off by default) also closes OK-only
+notices when no tool is running, such as VRCFury's "Mobile Sync" warning during a manual upload, and logs their text to
+the Console. Dialogs with a choice and Unity's busy and progress windows are never pressed.
+
 ## Several projects at once
 
 Each open Unity project needs its own port. Put the number in `ProjectSettings/UnityVrcMcpPort.txt`; the MCP server

@@ -47,6 +47,7 @@ namespace UnityVrcMcp.Editor
                 ["ft_set"] = FtSet,
                 ["snapshot"] = SnapshotTool,
                 ["editor_prefs"] = EditorPrefsTool,
+                ["dialog_autoclose"] = DialogAutoClose,
                 ["execute_code"] = UnityVrcMcpExecuteCode.Execute,
                 ["batch_execute"] = BatchExecute,
                 ["edit_animator"] = EditAnimator,
@@ -335,6 +336,12 @@ namespace UnityVrcMcp.Editor
             };
             if (TryConsoleCounts(out var e, out var w, out var l))
                 res["console"] = new JObject { ["errors"] = e, ["warnings"] = w, ["logs"] = l };
+            if (UnityVrcMcpDialogWatcher.Enabled || !UnityVrcMcpDialogWatcher.Closed.IsEmpty)
+                res["autoClosedDialogs"] = new JObject
+                {
+                    [EnabledKey] = UnityVrcMcpDialogWatcher.Enabled,
+                    ["recent"] = new JArray(UnityVrcMcpDialogWatcher.Closed.ToArray()),
+                };
             return res;
         }
 
@@ -700,6 +707,19 @@ namespace UnityVrcMcp.Editor
             }
 
             return p.propertyType == SerializedPropertyType.ManagedReference ? (JToken)"null (SerializeReference)" : $"<{p.type}>";
+        }
+
+        const string EnabledKey = "enabled";
+
+        static JToken DialogAutoClose(JObject a)
+        {
+            if (Arg(a, EnabledKey) != null) UnityVrcMcpDialogWatcher.Enabled = Bool(a, EnabledKey, false);
+            return new JObject
+            {
+                [EnabledKey] = UnityVrcMcpDialogWatcher.Enabled,
+                ["note"] = "Saved in EditorPrefs (this PC, all projects). One-button notices are closed after about a second and their text is logged to the Console; dialogs with choices are never touched.",
+                ["recent"] = new JArray(UnityVrcMcpDialogWatcher.Closed.ToArray()),
+            };
         }
 
         // ---------- set_property ----------

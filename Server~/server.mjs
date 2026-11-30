@@ -113,6 +113,13 @@ async function unityDialogs({ click, title } = {}) {
   });
 }
 
+/**
+ * A notice that is safe to close without asking: one OK/Close button, no progress bar, not a "busy" window.
+ * Unity's "Compiling Scripts (busy for ...)" and build progress windows have a single Cancel button: pressing it cancels.
+ */
+const isNotice = (d) =>
+  d.buttons.length === 1 && /^(ok|close)$/i.test(d.buttons[0].trim()) && !d.progress && !/busy/i.test(d.title);
+
 const describeDialogs = (list) =>
   list.map((d) => `"${d.title}": ${d.text.replace(/\s+/g, ' ').trim()} [buttons: ${d.buttons.join(', ')}]`).join('; ');
 
@@ -341,9 +348,10 @@ const tools = [
 
   {
     name: 'unity_dialog',
-    description: 'Native Unity dialogs that block the editor (EditorUtility.DisplayDialog: VRChat SDK and VRCFury error boxes like "Exception in VRCSDKPreprocessAvatarCallback Callback", confirmations). list shows each dialog\'s title, text and buttons; click presses a button the way a mouse click does (Unity can stay in the background). Press only buttons that dismiss an error or info message, or the button the user chose for a real decision. Other tools report such a dialog when it blocks them, and play_mode and vrc_build/vrc_upload close one-button error boxes themselves and report their text (UNITY_MCP_AUTO_DISMISS=0 turns that off). Windows only.',
+    description: 'Native Unity dialogs that block the editor (EditorUtility.DisplayDialog: VRChat SDK and VRCFury error boxes like "Exception in VRCSDKPreprocessAvatarCallback Callback", confirmations). list shows each dialog\'s title, text and buttons; click presses a button the way a mouse click does (Unity can stay in the background). Press only buttons that dismiss an error or info message, or the button the user chose for a real decision. Other tools report such a dialog when it blocks them, and play_mode and vrc_build/vrc_upload close one-button OK notices (never progress or busy windows, never choices) themselves and report their text (UNITY_MCP_AUTO_DISMISS=0 turns that off). Windows only.',
     inputSchema: obj({
-      action: { type: 'string', enum: ['list', 'click'], description: 'Default list.' },
+      action: { type: 'string', enum: ['list', 'click', 'autoclose'], description: 'Default list. autoclose: show or set (with enabled) the in-editor watcher that closes one-button notices even when no tool call is running (e.g. during a manual upload).' },
+      enabled: { type: 'boolean', description: 'autoclose: turn the watcher on or off (EditorPrefs, all projects on this PC).' },
       button: { type: 'string', description: 'click: button label without &, e.g. "Ok", "Yes", "Cancel".' },
       title: { type: 'string', description: 'Only dialogs whose title contains this (needed when several are open).' },
     }),
@@ -598,7 +606,7 @@ async function waitJob(first, seconds) {
       // A build hook that throws makes the SDK show a one-button error box; press it so the job can report the failure.
       const found = (await unityDialogs())?.dialogs ?? [];
       const autoOk = process.env.UNITY_MCP_AUTO_DISMISS !== '0' && /^vrc_(build|upload)/.test(job.kind ?? '');
-      const single = found.find((d) => d.buttons.length === 1);
+      const single = found.find(isNotice);
       if (autoOk && single && dismissed.length < 5) {
         await unityDialogs({ click: single.buttons[0], title: single.title });
         dismissed.push(`${single.title}: ${single.text.replace(/\s+/g, ' ').trim()}`);
@@ -678,7 +686,7 @@ async function playMode(args) {
       if (h.isPlaying === want && !h.isCompiling && !h.isUpdating) break;
       // Build hooks run when play mode starts (VRCFury, NDMF); one that throws leaves a one-button error box
       if (dismissed.length < 5 && process.env.UNITY_MCP_AUTO_DISMISS !== '0' && h.updatedUnix && Date.now() / 1000 - h.updatedUnix > 3) {
-        const single = ((await unityDialogs())?.dialogs ?? []).find((d) => d.buttons.length === 1);
+        const single = ((await unityDialogs())?.dialogs ?? []).find(isNotice);
         if (single) {
           await unityDialogs({ click: single.buttons[0], title: single.title });
           dismissed.push(`${single.title}: ${single.text.replace(/\s+/g, ' ').trim()}`);
@@ -714,6 +722,7 @@ async function runTool(name, args) {
   }
   switch (name) {
     case 'unity_dialog': {
+      if (args.action === 'autoclose') return call('dialog_autoclose', args.enabled === undefined ? {} : { enabled: args.enabled });
       if ((args.action ?? 'list') === 'list') {
         const r = await unityDialogs({ title: args.title });
         if (!r) return 'Dialogs can only be read on Windows while the Unity bridge answers.';

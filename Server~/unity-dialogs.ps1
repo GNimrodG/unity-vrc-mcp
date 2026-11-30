@@ -36,6 +36,7 @@ public static class UnityVrcMcpDialogs
         public string Title;
         public List<string> Text = new List<string>();
         public List<KeyValuePair<string, IntPtr>> Buttons = new List<KeyValuePair<string, IntPtr>>();
+        public bool Progress; // Unity's busy/progress windows: a progress bar and a Cancel button
     }
 
     // WM_GETTEXT works across processes (GetWindowText doesn't return another process's edit control text)
@@ -70,6 +71,7 @@ public static class UnityVrcMcpDialogs
                 var cls = Class(c);
                 var t = Text(c);
                 if (cls == "Button") d.Buttons.Add(new KeyValuePair<string, IntPtr>(t.Replace("&", ""), c));
+                else if (cls == "msctls_progress32") d.Progress = true;
                 else if ((cls == "Static" || cls == "Edit" || cls == "RichEdit20W") && t.Trim().Length > 0) d.Text.Add(t.Trim());
                 return true;
             }, IntPtr.Zero);
@@ -107,6 +109,6 @@ if ($Click) {
 }
 
 $out = @($dialogs | ForEach-Object {
-    [ordered]@{ title = $_.Title; text = ($_.Text -join "`n"); buttons = @($_.Buttons | ForEach-Object { $_.Key }) }
+    [ordered]@{ title = $_.Title; text = ($_.Text -join "`n"); buttons = @($_.Buttons | ForEach-Object { $_.Key }); progress = $_.Progress }
 })
 ConvertTo-Json -Depth 4 -Compress -InputObject ([ordered]@{ dialogs = $out; clicked = $clicked })
