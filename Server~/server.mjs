@@ -357,10 +357,10 @@ const tools = [
     }),
   },
 
-  // ---- Av3Emulator (play mode) ----
+  // ---- Av3Emulator or Gesture Manager (play mode) ----
   {
     name: 'av3_state',
-    description: 'PLAY MODE, Av3Emulator: live state of the emulated avatar: built-in inputs (GestureLeft/Right + weights, Viseme, Voice, IsLocal, Grounded, Seated, AFK, VRMode, TrackingType, InStation, ...), every parameter value as the animator playables see it (curveDriven lists parameters animated by curves (AAPs) with the playable; playablesDisagree and emulatorListDiffers show diverging or stale values), held parameters, which build hooks made each controller (VRCFury, d4rkAvatarOptimizer), and for each playable layer (Base/Additive/Gesture/Action/FX/...) its weight plus each animator layer\'s weight, current state (and "-> next" during transitions) and normalized time; tracking control state.',
+    description: 'PLAY MODE, Av3Emulator or Gesture Manager (used when no Av3Emulator runtime runs; "emulator" in the result says which): live state of the emulated avatar: built-in inputs (GestureLeft/Right + weights, Viseme, Voice, IsLocal, Grounded, Seated, AFK, VRMode, TrackingType, InStation, ...), every parameter value as the animator playables see it (curveDriven lists parameters animated by curves (AAPs) with the playable; playablesDisagree and emulatorListDiffers show diverging or stale values), held parameters, which build hooks made each controller (VRCFury, d4rkAvatarOptimizer), and for each playable layer (Base/Additive/Gesture/Action/FX/...) its weight plus each animator layer\'s weight, current state (and "-> next" during transitions) and normalized time; tracking control state.',
     inputSchema: obj({
       path: { type: 'string', description: 'Avatar root (default: the local emulated avatar).' },
       params: { type: 'string', description: 'Only parameters whose name contains this.' },
@@ -373,7 +373,7 @@ const tools = [
   },
   {
     name: 'av3_set',
-    description: 'PLAY MODE, Av3Emulator: set avatar inputs like VRChat would. params: built-ins (GestureLeft: "Fist"/0-7, GestureLeftWeight, Viseme, Voice, IsLocal, Grounded, Seated, AFK, VRMode, TrackingType, InStation, VelocityX, ...) and any animator/expression parameter (bool/int/float; floats also update the menu value). Values go into the emulator and straight into the animator playables, the VRCFury renamed copies (VFnn_<name>) are set too, and ~0.3 s later the live values are read back: "reverted" lists parameters something changed back (a VRCFury parameter compressor, a driver, a curve). hold: true re-applies the values every frame before the animators run, until release. fields: other public LyumaAv3Runtime fields (e.g. ResetAvatar: true, EnableHeadScaling). With observeSeconds, records what changes afterwards (parameter drivers, state transitions, layer weights).',
+    description: 'PLAY MODE, Av3Emulator or Gesture Manager: set avatar inputs like VRChat would. params: built-ins (GestureLeft: "Fist"/0-7, GestureLeftWeight, Viseme, Voice, IsLocal, Grounded, Seated, AFK, VRMode, TrackingType, InStation, VelocityX, ...) and any animator/expression parameter (bool/int/float; floats also update the menu value). Values go into the emulator and straight into the animator playables, the VRCFury renamed copies (VFnn_<name>) are set too, and ~0.3 s later the live values are read back: "reverted" lists parameters something changed back (a VRCFury parameter compressor, a driver, a curve). hold: true re-applies the values every frame before the animators run, until release. fields: other public LyumaAv3Runtime fields (Av3Emulator only; e.g. ResetAvatar: true, EnableHeadScaling). With observeSeconds, records what changes afterwards (parameter drivers, state transitions, layer weights).',
     inputSchema: obj({
       path: { type: 'string' },
       params: { type: 'object', description: 'name -> value' },
@@ -399,7 +399,7 @@ const tools = [
   },
   {
     name: 'av3_record',
-    description: 'PLAY MODE, Av3Emulator: record every change of built-ins, parameters, animator states ("Playable/Layer") and layer weights over time (sampled each editor update, so 1-frame blips can be missed). Use seconds to record for a fixed time and get the log, or action start/stop/status for manual control. Optional set applies params at t=0. By default ignores noisy names: Voice, AngularY, Velocity*, Upright, EyeHeight*, Scale*, VRCFury parameter-compressor params/layer (*_SyncData*, *_SyncIndex*, *Parameter Compressor*) and *FrameTime Counter*.',
+    description: 'PLAY MODE, Av3Emulator or Gesture Manager: record every change of built-ins, parameters, animator states ("Playable/Layer") and layer weights over time (sampled each editor update, so 1-frame blips can be missed). Use seconds to record for a fixed time and get the log, or action start/stop/status for manual control. Optional set applies params at t=0. By default ignores noisy names: Voice, AngularY, Velocity*, Upright, EyeHeight*, Scale*, VRCFury parameter-compressor params/layer (*_SyncData*, *_SyncIndex*, *Parameter Compressor*) and *FrameTime Counter*.',
     inputSchema: obj({
       path: { type: 'string' },
       seconds: { type: 'number', description: 'Record for this long (max 60), then stop and return the log.' },
@@ -413,7 +413,7 @@ const tools = [
   },
   {
     name: 'ft_set',
-    description: "PLAY MODE, Av3Emulator: simulate VRChat's native face tracking (descriptor Face Tracking, SDK 3.10+), which the emulators don't: give Unified Expressions key values and it drives the descriptor's Blendshapes Sets (max per shape of key x multiplier x set weight), evaluates Forward to Animator custom expressions into animator parameters, and turns the eye bones toward the Eye Look states for EyeLook* keys. Held every frame until the next ft_set or stop; keys not given are 0 unless merge. Eyelids, visemes via face tracking and non-Custom behaviors aren't simulated.",
+    description: "PLAY MODE, Av3Emulator or Gesture Manager: simulate VRChat's native face tracking (descriptor Face Tracking, SDK 3.10+), which the emulators don't: give Unified Expressions key values and it drives the descriptor's Blendshapes Sets (max per shape of key x multiplier x set weight), evaluates Forward to Animator custom expressions into animator parameters, and turns the eye bones toward the Eye Look states for EyeLook* keys. Held every frame until the next ft_set or stop; keys not given are 0 unless merge. Eyelids, visemes via face tracking and non-Custom behaviors aren't simulated.",
     inputSchema: obj({
       path: { type: 'string' },
       keys: { type: 'object', description: 'Unified Expressions key -> 0..1, e.g. {JawOpen: 1, EyeLookUpLeft: 0.5}.' },

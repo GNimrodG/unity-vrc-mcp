@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 - 2026-12-02
+
+- Gesture Manager support: when no Av3Emulator runtime is running in play mode, `av3_state`, `av3_set`, `av3_record`,
+  `av3_menu`, `ft_set` and `snapshot` drive the avatar through Gesture Manager (3.9+) instead: its parameters and
+  built-ins (set through Gesture Manager, so its own gesture weights, menus and OSC follow), its animator playables
+  (with state names, SDK default layers included) and its tracking controls. Results say which emulator answered.
+  `av3_set` `fields` remain Av3Emulator-only.
+
 ## 1.3.3 - 2026-12-02
 
 - Av3Emulator 3.5+: the emulator's runtime lives on a child object of the avatar ("<avatar> - AVATAR EMULATOR CONTROL").

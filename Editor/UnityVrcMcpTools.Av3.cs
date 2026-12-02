@@ -1,6 +1,6 @@
-// Av3Emulator (Lyuma.Av3Emulator.Runtime.LyumaAv3Runtime) play-mode tools for the Unity VRC MCP bridge:
+// Play-mode avatar tools for the Unity VRC MCP bridge, on Av3Emulator or Gesture Manager (see UnityVrcMcpTools.Runtimes.cs):
 // live inputs/parameters/animator states, setting inputs, the expression menu map and a change recorder.
-// Uses reflection so the bridge compiles without the emulator package.
+// Uses reflection so the bridge compiles without either package.
 
 using System;
 using System.Collections;
@@ -18,68 +18,11 @@ namespace UnityVrcMcp.Editor
 {
     internal static partial class UnityVrcMcpTools
     {
-        const string RuntimeTypeName = "Lyuma.Av3Emulator.Runtime.LyumaAv3Runtime";
-
-        static Type Av3RuntimeType =>
-            FindType(RuntimeTypeName) ?? throw new InvalidOperationException("Av3Emulator (LyumaAv3Runtime) not found in this project.");
-
-        static bool IsMainRuntime(Component r) =>
-            !(Get(r, "IsMirrorClone") is bool m && m) && !(Get(r, "IsShadowClone") is bool s && s) &&
-            !(Get(r, "AvatarSyncSource") is Object src && src && src != r);
-
-        static Component FindRuntime(JObject a)
-        {
-            var type = Av3RuntimeType;
-            if (!Application.isPlaying)
-                throw new InvalidOperationException("Not in play mode. Use play_mode {state:'play'} first (the Av3Emulator runtime only exists while playing).");
-            var path = Str(a, "path");
-            if (path != null)
-            {
-                var go = FindGameObject(path);
-                return RuntimeOn(go) ?? throw new ArgumentException($"No LyumaAv3Runtime on {path} or its emulator control child.");
-            }
-
-            var all = Object.FindObjectsOfType(type).Cast<Component>().Where(IsMainRuntime).ToList();
-            if (all.Count == 0) throw new InvalidOperationException("No LyumaAv3Runtime in the scene. Is there an Av3Emulator object (Tools > Avatars 3.0 Emulator > Enable) and an active avatar?");
-            var local = all.Where(r => Get(r, "IsLocal") is bool l && l).ToList();
-            if (local.Count == 1) return local[0];
-            if (all.Count == 1) return all[0];
-            throw new ArgumentException("Several avatars are emulated; pass 'path' (the avatar): " +
-                                        string.Join(" | ", (local.Count > 0 ? local : all).Select(r => GetPath(AvatarRoot(r).transform))));
-        }
-
-        /// <summary>
-        /// The emulator runtime of an avatar. Av3Emulator 3.5+ puts it on a child object
-        /// ("&lt;avatar&gt; - AVATAR EMULATOR CONTROL", RuntimeOnChildObject); older versions on the avatar root.
-        /// </summary>
-        internal static Component RuntimeOn(GameObject go)
-        {
-            var type = FindType(RuntimeTypeName);
-            if (type == null || !go) return null;
-            var own = go.GetComponent(type);
-            if (own) return own;
-            foreach (Transform child in go.transform)
-            {
-                var c = child.GetComponent(type);
-                if (c && IsMainRuntime(c)) return c;
-            }
-
-            return null;
-        }
-
-        /// <summary>The avatar a runtime emulates (its descriptor's object), whether the runtime is on it or on a child.</summary>
-        internal static GameObject AvatarRoot(Component rt)
-        {
-            if (Get(rt, "avadesc") is Component d && d) return d.gameObject;
-            var descType = FindType(DescriptorType);
-            var parent = rt.transform.parent;
-            if (descType != null && !rt.GetComponent(descType) && parent && parent.GetComponent(descType)) return parent.gameObject;
-            return rt.gameObject;
-        }
+        static GameObject AvatarRoot(Emu rt) => rt.Avatar;
 
         // ---------- helpers ----------
 
-        sealed class PlayableInfo
+        internal sealed class PlayableInfo
         {
             public int Index;
             public string Type;
@@ -114,43 +57,7 @@ namespace UnityVrcMcp.Editor
             return res;
         }
 
-        static List<PlayableInfo> GetPlayables(Component rt)
-        {
-            var list = (Get(rt, "playables") as IList)?.Cast<AnimatorControllerPlayable>().ToList() ?? new List<AnimatorControllerPlayable>();
-            var mixer = Get(rt, "playableMixer") is AnimationLayerMixerPlayable mx ? mx : default;
-            var names = new Dictionary<int, string>();
-            foreach (var (field, label) in new[]
-                     {
-                         ("fxIndex", "FX"), ("actionIndex", "Action"), ("gestureIndex", "Gesture"), ("additiveIndex", "Additive"),
-                         ("sittingIndex", "Sitting"), ("tposeIndex", "TPose"), ("ikposeIndex", "IKPose"),
-                         ("altFXIndex", "FX (dup)"), ("altActionIndex", "Action (dup)"), ("altGestureIndex", "Gesture (dup)"), ("altAdditiveIndex", "Additive (dup)"),
-                     })
-                if (Get(rt, field) is int i && i >= 0 && !names.ContainsKey(i))
-                    names[i] = label;
-
-            var controllers = new Dictionary<string, AnimatorController>(StringComparer.OrdinalIgnoreCase);
-            if (Get(rt, "allControllers") is IDictionary dict)
-                foreach (DictionaryEntry e in dict)
-                    if (e.Value is AnimatorController ac)
-                        controllers[e.Key.ToString()] = ac;
-
-            var res = new List<PlayableInfo>();
-            for (var i = 0; i < list.Count; i++)
-            {
-                var p = list[i];
-                if (!p.IsValid()) continue;
-                var type = names.TryGetValue(i, out var n) ? n : "Base";
-                controllers.TryGetValue(type.Replace(" (dup)", ""), out var ctrl);
-                res.Add(new PlayableInfo
-                {
-                    Index = i, Type = type, Playable = p, Controller = ctrl,
-                    StateNames = ctrl ? StateHashMaps(ctrl) : null,
-                    Weight = mixer.IsValid() && i + 1 < mixer.GetInputCount() ? mixer.GetInputWeight(i + 1) : 1f,
-                });
-            }
-
-            return res;
-        }
+        static List<PlayableInfo> GetPlayables(Emu rt) => rt.Playables();
 
         static string StateName(PlayableInfo pi, int layer, AnimatorStateInfo info)
         {
@@ -180,20 +87,7 @@ namespace UnityVrcMcp.Editor
             }
         }
 
-        static IEnumerable<(string name, object value, string kind, bool synced)> RuntimeParams(Component rt)
-        {
-            foreach (var (list, kind) in new[] { ("Bools", "Bool"), ("Ints", "Int"), ("Floats", "Float") })
-                if (Get(rt, list) is IEnumerable items)
-                    foreach (var p in items)
-                        yield return ((string)Get(p, "name"), Get(p, "value"), kind, Get(p, "synced") is bool s && s);
-        }
-
-        static IEnumerable<(string name, object def)> Builtins()
-        {
-            if (Av3RuntimeType.GetField("BUILTIN_PARAMETERS")?.GetValue(null) is IEnumerable set)
-                foreach (var d in set)
-                    yield return ((string)Get(d, "name"), d);
-        }
+        static IEnumerable<(string name, object value, string kind, bool synced)> RuntimeParams(Emu rt) => rt.Params();
 
         static JToken J(object v) => v is float f ? R(f) : v is double d ? R(d) : v == null ? null : v is bool b ? b : v is int i ? i : (JToken)v.ToString();
 
@@ -207,17 +101,18 @@ namespace UnityVrcMcp.Editor
             var names = (Arg(a, "names") as JArray)?.Select(x => x.ToString()).ToList();
             var res = new JObject { ["avatar"] = GetPath(AvatarRoot(rt).transform) };
 
+            res["emulator"] = rt.Kind;
             var inputs = new JObject();
-            foreach (var (name, def) in Builtins())
+            foreach (var (name, get) in rt.Builtins())
             {
                 if (names != null && !names.Contains(name)) continue;
                 if (names == null && paramFilter != null && name.IndexOf(paramFilter, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                try { inputs[name] = J(((Delegate)Get(def, "valueGetter")).DynamicInvoke(rt)); }
+                try { inputs[name] = J(get()); }
                 catch { /* some getters need state that isn't ready */ }
             }
 
-            if (inputs.Count > 0 && inputs["GestureLeft"] != null) inputs["GestureLeft"] = $"{inputs["GestureLeft"]} ({Get(rt, "GestureLeft")})";
-            if (inputs["GestureRight"] != null) inputs["GestureRight"] = $"{inputs["GestureRight"]} ({Get(rt, "GestureRight")})";
+            foreach (var g in new[] { "GestureLeft", "GestureRight" })
+                if (inputs[g] != null && GestureName(inputs[g]) is string gn) inputs[g] = $"{inputs[g]} ({gn})";
             res["builtins"] = inputs;
 
             if (Bool(a, "includeParams", true))
@@ -292,17 +187,8 @@ namespace UnityVrcMcp.Editor
                 if (BuildNote(outputs) is string note) res["buildNote"] = note;
             }
 
-            var flags = new JObject();
-            foreach (var f in new[] { "IsMirrorClone", "LocomotionIsDisabled", "EnableAvatarOSC", "CreateNonLocalClone", "ViewMirrorReflection" })
-                if (Get(rt, f) is bool b && b) flags[f] = true;
-            if (flags.Count > 0) res["runtimeFlags"] = flags;
-            if (Get(rt, "IKTrackingOutputData") is object ik)
-            {
-                var tracking = new JObject();
-                foreach (var f in new[] { "trackingHead", "trackingLeftHand", "trackingRightHand", "trackingHip", "trackingLeftFoot", "trackingRightFoot", "trackingLeftFingers", "trackingRightFingers", "trackingEyesAndEyelids", "trackingMouthAndJaw" })
-                    tracking[f.Substring(8)] = Get(ik, f)?.ToString();
-                res["trackingControl"] = tracking;
-            }
+            if (rt.Flags() is JObject flags) res["runtimeFlags"] = flags;
+            if (rt.Tracking() is JObject tracking) res["trackingControl"] = tracking;
 
             return res;
         }
@@ -328,32 +214,26 @@ namespace UnityVrcMcp.Editor
         /// Sets built-ins and parameters (plus VRCFury VFnn_ twins unless <paramref name="twins"/> is false), writing the
         /// playables directly. <paramref name="expected"/> collects name -> value for a later read-back.
         /// </summary>
-        internal static JArray Av3Apply(Component rt, JObject values, JObject expected = null, bool twins = true, string holdOwner = null)
+        internal static JArray Av3Apply(Emu rt, JObject values, JObject expected = null, bool twins = true, string holdOwner = null)
         {
             var applied = new JArray();
-            var builtins = Builtins().ToDictionary(b => b.name, b => b.def, StringComparer.OrdinalIgnoreCase);
             foreach (var kv in values)
             {
                 var name = kv.Key;
                 var v = kv.Value;
-                if (builtins.TryGetValue(name, out var def))
+                if (rt.SetBuiltin(name, v) is string builtin)
                 {
-                    var kind = Get(def, "type")?.ToString();
-                    var enumType = rt.GetType().GetField(name)?.FieldType;
-                    var boxed = Box(v, kind, enumType);
-                    if (name == "VRMode") boxed = Convert.ToInt32(boxed);
-                    ((Delegate)Get(def, "valueSetter")).DynamicInvoke(rt, boxed);
-                    applied.Add($"{name} = {boxed} (built-in)");
+                    applied.Add(builtin);
                     continue;
                 }
 
-                var kindSet = WriteRuntimeParam(rt, name, v);
+                var kindSet = rt.WriteParam(name, v);
                 if (kindSet == null && twins && Twins(rt, name).ToList() is var only && only.Count > 0)
                 {
                     // VRCFury renamed it everywhere: set the VFnn_ copies
                     foreach (var t in only)
                     {
-                        var tk = WriteRuntimeParam(rt, t, v);
+                        var tk = rt.WriteParam(t, v);
                         if (expected != null && tk != null) expected[t] = Num(Box(v, tk));
                         if (holdOwner != null) HoldParam(rt, t, v, holdOwner);
                     }
@@ -376,7 +256,7 @@ namespace UnityVrcMcp.Editor
                     var tw = Twins(rt, name).ToList();
                     foreach (var t in tw)
                     {
-                        var tk = WriteRuntimeParam(rt, t, v);
+                        var tk = rt.WriteParam(t, v);
                         if (expected != null && tk != null) expected[t] = Num(Box(v, tk));
                         if (holdOwner != null) HoldParam(rt, t, v, holdOwner);
                     }
@@ -404,6 +284,7 @@ namespace UnityVrcMcp.Editor
                 res["released"] = before - Holds.Count;
             }
 
+            res["emulator"] = rt.Kind;
             if (GetPlayables(rt).Count == 0)
                 res["warning"] = "The emulator hasn't built its animator playables yet (just entered play mode?). The values are stored and pushed once they exist.";
             if (Arg(a, "params") is JObject values)
@@ -416,12 +297,13 @@ namespace UnityVrcMcp.Editor
             if (HoldsJson() is JObject held) res["held"] = held;
             if (Arg(a, "fields") is JObject fields)
             {
+                var comp = rt.Component ?? throw new ArgumentException("'fields' are LyumaAv3Runtime fields and only work with Av3Emulator, not Gesture Manager.");
                 var set = new JArray();
                 foreach (var kv in fields)
                 {
-                    var f = rt.GetType().GetField(kv.Key) ?? throw new ArgumentException($"LyumaAv3Runtime has no public field '{kv.Key}'.");
+                    var f = comp.GetType().GetField(kv.Key) ?? throw new ArgumentException($"LyumaAv3Runtime has no public field '{kv.Key}'.");
                     var val = f.FieldType.IsEnum ? Enum.Parse(f.FieldType, kv.Value.ToString(), true) : kv.Value.ToObject(f.FieldType);
-                    f.SetValue(rt, val);
+                    f.SetValue(comp, val);
                     set.Add($"{kv.Key} = {val}");
                 }
 
@@ -435,12 +317,12 @@ namespace UnityVrcMcp.Editor
 
         static JToken Av3Menu(JObject a)
         {
-            Component rt = null;
+            Emu rt = null;
             object desc;
             if (Application.isPlaying)
             {
                 rt = FindRuntime(a);
-                desc = Get(rt, "avadesc") ?? rt.GetComponent(FindType(DescriptorType));
+                desc = rt.Descriptor;
             }
             else
             {
@@ -560,7 +442,7 @@ namespace UnityVrcMcp.Editor
 
         // ---------- av3_record ----------
 
-        static Component _recRuntime;
+        static Emu _recRuntime;
         static Dictionary<string, string> _recLast;
         static List<string> _recEvents;
         static double _recStart;
@@ -583,15 +465,15 @@ namespace UnityVrcMcp.Editor
         static int _recSamples;
         static JObject _recSpec;
 
-        static Dictionary<string, string> Snapshot(Component rt)
+        static Dictionary<string, string> Snapshot(Emu rt)
         {
             var d = new Dictionary<string, string>();
-            foreach (var (name, def) in Builtins())
+            foreach (var (name, get) in rt.Builtins())
             {
                 if (Skip(name)) continue;
                 try
                 {
-                    var v = ((Delegate)Get(def, "valueGetter")).DynamicInvoke(rt);
+                    var v = get();
                     d["builtin:" + name] = v is float f ? Math.Round(f, 2).ToString() : v?.ToString();
                 }
                 catch { /* skip */ }
@@ -631,7 +513,7 @@ namespace UnityVrcMcp.Editor
 
         static void RecordTick()
         {
-            if (_recRuntime == null || !Application.isPlaying)
+            if (_recRuntime == null || !_recRuntime.Alive || !Application.isPlaying)
             {
                 StopRecording();
                 return;

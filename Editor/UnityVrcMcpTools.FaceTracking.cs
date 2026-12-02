@@ -29,7 +29,7 @@ namespace UnityVrcMcp.Editor
 
         sealed class FtSim
         {
-            public Component Runtime;
+            public Emu Runtime;
             public readonly List<FtShape> Shapes = new List<FtShape>();
             public readonly List<(string param, string expr)> Forwards = new List<(string, string)>();
             public readonly List<string> Notes = new List<string>();
@@ -54,10 +54,10 @@ namespace UnityVrcMcp.Editor
             return new HashSet<string>(Enum.GetNames(t), StringComparer.Ordinal);
         }
 
-        static FtSim ReadNativeFt(Component rt)
+        static FtSim ReadNativeFt(Emu rt)
         {
-            var dt = FindType(DescriptorType) ?? throw new InvalidOperationException("VRChat Avatars SDK not found.");
-            var desc = Get(rt, "avadesc") as Component ?? rt.GetComponent(dt) ?? throw new InvalidOperationException("No VRCAvatarDescriptor on the emulated avatar.");
+            if (FindType(DescriptorType) == null) throw new InvalidOperationException("VRChat Avatars SDK not found.");
+            var desc = rt.Descriptor ?? throw new InvalidOperationException("No VRCAvatarDescriptor on the emulated avatar.");
             var so = new SerializedObject(desc);
             var sim = new FtSim { Runtime = rt, KeyNames = FaceTrackingKeys() };
             var enable = so.FindProperty("enableFaceTracking");
@@ -146,7 +146,7 @@ namespace UnityVrcMcp.Editor
         }
 
         /// <summary>The mesh's path under the avatar: names alone repeat (a "Body" in a clothing prefab).</summary>
-        static string MeshPath(Component smr, Component rt)
+        static string MeshPath(Component smr, Emu rt)
         {
             var root = AvatarRoot(rt).transform;
             return smr.transform == root || !smr.transform.IsChildOf(root) ? smr.name : AnimationUtility.CalculateTransformPath(smr.transform, root);
@@ -162,7 +162,7 @@ namespace UnityVrcMcp.Editor
         static void FtAfterAnimation()
         {
             var sim = _ft;
-            if (sim == null || !sim.Runtime) return;
+            if (sim == null || sim.Runtime == null || !sim.Runtime.Alive) return;
             foreach (var s in sim.Shapes)
                 if (s.Renderer) s.Renderer.SetBlendShapeWeight(s.Index, s.Weight);
             if (!sim.DriveEyes) return;
@@ -176,7 +176,7 @@ namespace UnityVrcMcp.Editor
             _ft = null;
             ReleaseHolds(h => h.Owner == "ft_set");
             if (sim == null) return;
-            if (sim.Runtime && sim.ParamOriginals.Count > 0)
+            if (sim.Runtime != null && sim.Runtime.Alive && sim.ParamOriginals.Count > 0)
                 Av3Apply(sim.Runtime, new JObject(sim.ParamOriginals.Select(kv => new JProperty(kv.Key, J(kv.Value)))), null, false);
             foreach (var s in sim.Shapes)
                 if (s.Renderer) s.Renderer.SetBlendShapeWeight(s.Index, s.Original);
@@ -211,7 +211,7 @@ namespace UnityVrcMcp.Editor
             }
 
             var rt = FindRuntime(a);
-            if (_ft == null || _ft.Runtime != rt || Bool(a, "reload", false))
+            if (_ft == null || !_ft.Runtime.Equals(rt) || Bool(a, "reload", false))
             {
                 StopFt();
                 _ft = ReadNativeFt(rt);
@@ -263,7 +263,7 @@ namespace UnityVrcMcp.Editor
             {
                 foreach (var n in new[] { p.Name }.Concat(Twins(rt, p.Name)))
                     if (!sim.ParamOriginals.ContainsKey(n) && liveNow.TryGetValue(n, out var lpo)) sim.ParamOriginals[n] = lpo.Value;
-                if (WriteRuntimeParam(rt, p.Name, p.Value) != null || Twins(rt, p.Name).Any()) present[p.Name] = p.Value;
+                if (rt.WriteParam(p.Name, p.Value) != null || Twins(rt, p.Name).Any()) present[p.Name] = p.Value;
                 else missing.Add(p.Name);
             }
 

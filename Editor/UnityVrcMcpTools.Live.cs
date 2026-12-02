@@ -42,7 +42,7 @@ namespace UnityVrcMcp.Editor
         static double Num(object v) => v is bool b ? (b ? 1 : 0) : v is int i ? i : v is float f ? f : v is double d ? d : 0;
 
         /// <summary>Values as the animators see them, from every valid playable. Curve-driven values win, then FX.</summary>
-        internal static Dictionary<string, LiveParam> LiveParams(Component rt)
+        internal static Dictionary<string, LiveParam> LiveParams(Emu rt)
         {
             var res = new Dictionary<string, LiveParam>(StringComparer.Ordinal);
             foreach (var pi in GetPlayables(rt))
@@ -69,7 +69,7 @@ namespace UnityVrcMcp.Editor
         static bool Disagree(LiveParam lp) => lp.BySource.Values.Any(x => Math.Abs(Num(x) - Num(lp.Value)) > 1e-4);
 
         /// <summary>Writes a value into every playable that has the parameter and doesn't animate it with a curve.</summary>
-        static void WritePlayables(Component rt, string name, double value)
+        static void WritePlayables(Emu rt, string name, double value)
         {
             var hash = Animator.StringToHash(name);
             foreach (var pi in GetPlayables(rt))
@@ -92,42 +92,15 @@ namespace UnityVrcMcp.Editor
         static readonly Regex VrcFuryTwin = new Regex(@"^VF\d+_(.+)$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
         /// <summary>VRCFury's renamed copies of a parameter (VF&lt;n&gt;_&lt;name&gt;) that exist on this runtime.</summary>
-        static IEnumerable<string> Twins(Component rt, string name) =>
+        static IEnumerable<string> Twins(Emu rt, string name) =>
             RuntimeParams(rt).Select(p => p.name).Where(n => n != null && n != name)
                 .Where(n => VrcFuryTwin.Match(n) is Match m && m.Success && m.Groups[1].Value == name).Distinct();
-
-        /// <summary>
-        /// Sets one emulator parameter: its list entry (lastValue cleared so the emulator pushes it again) and the
-        /// playables directly. Returns the parameter kind, or null when the runtime has no such parameter.
-        /// </summary>
-        static string WriteRuntimeParam(Component rt, string name, JToken v)
-        {
-            foreach (var (list, kind) in new[] { ("Bools", "Bool"), ("Ints", "Int"), ("Floats", "Float") })
-            {
-                if (!(Get(rt, list) is IList items)) continue;
-                foreach (var p in items)
-                {
-                    if (!string.Equals((string)Get(p, "name"), name, StringComparison.Ordinal)) continue;
-                    var boxed = Box(v, kind);
-                    if (kind == "Float" && p.GetType().GetProperty("exportedValue") is var ev && ev != null) ev.SetValue(p, boxed); // value + expressionValue
-                    else p.GetType().GetField("value").SetValue(p, boxed);
-                    // The emulator only pushes a value when it differs from lastValue; a write made before the playables
-                    // existed would otherwise never reach them.
-                    var last = p.GetType().GetField("lastValue");
-                    if (last != null && (!last.FieldType.IsValueType || Nullable.GetUnderlyingType(last.FieldType) != null)) last.SetValue(p, null);
-                    WritePlayables(rt, name, Num(boxed));
-                    return kind;
-                }
-            }
-
-            return null;
-        }
 
         // ---------- held parameters ----------
 
         sealed class Hold
         {
-            public Component Runtime;
+            public Emu Runtime;
             public string Name;
             public JToken Value;
             public string Owner; // "av3_set" or "ft_set"
@@ -137,7 +110,7 @@ namespace UnityVrcMcp.Editor
         static readonly Dictionary<string, Hold> Holds = new Dictionary<string, Hold>(StringComparer.Ordinal);
         static bool _holdHooked;
 
-        static void HoldParam(Component rt, string name, JToken value, string owner)
+        static void HoldParam(Emu rt, string name, JToken value, string owner)
         {
             Holds[name] = new Hold { Runtime = rt, Name = name, Value = value, Owner = owner };
             if (_holdHooked) return;
@@ -157,7 +130,7 @@ namespace UnityVrcMcp.Editor
             if (Holds.Count == 0) return;
             foreach (var h in Holds.Values.ToList())
             {
-                if (!h.Runtime)
+                if (h.Runtime == null || !h.Runtime.Alive)
                 {
                     Holds.Remove(h.Name);
                     continue;
@@ -167,7 +140,7 @@ namespace UnityVrcMcp.Editor
                 var live = LiveParams(h.Runtime);
                 if (live.TryGetValue(h.Name, out var lp) && Math.Abs(Num(lp.Value) - Num(Box(h.Value, lp.Type == AnimatorControllerParameterType.Float ? "Float" : lp.Type == AnimatorControllerParameterType.Int ? "Int" : "Bool"))) > 1e-4)
                     h.Restores++;
-                WriteRuntimeParam(h.Runtime, h.Name, h.Value);
+                h.Runtime.WriteParam(h.Name, h.Value);
             }
         }
 
@@ -228,8 +201,8 @@ namespace UnityVrcMcp.Editor
         {
             var path = Str(a, "path");
             if (path != null) return FindGameObject(path);
-            if (Application.isPlaying && FindType(RuntimeTypeName) != null)
-                return AvatarRoot(FindRuntime(a));
+            if (Application.isPlaying && (Av3Runtimes().Any() || GmRuntimes().Any()))
+                return FindRuntime(a).Avatar;
             var dt = FindType(DescriptorType);
             var avatars = dt == null ? new List<Component>() : AllRoots().SelectMany(r => r.GetComponentsInChildren(dt, false)).ToList();
             return avatars.Count == 1 ? avatars[0].gameObject : throw new ArgumentException("Pass 'path' (the avatar or object to snapshot).");
@@ -280,7 +253,7 @@ namespace UnityVrcMcp.Editor
             if ((allParams || paramGlobs != null) && Application.isPlaying)
             {
                 var rt = RuntimeOn(root);
-                if (rt)
+                if (rt != null)
                     foreach (var lp in LiveParams(rt).Values)
                         if (paramGlobs == null || paramGlobs.Any(g => g.IsMatch(lp.Name)))
                             snap.Values["param:" + lp.Name] = new[] { Num(lp.Value) };

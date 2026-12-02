@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for Claude Code (or any MCP client) that inspects and drives the Unity
 editor. It is aimed at VRChat avatars: debugging animators, expression parameters and menus, clip bindings and the live
-state of the Av3Emulator in play mode, and running the VRChat SDK's validation, builds and uploads.
+state of the avatar in play mode (Av3Emulator or Gesture Manager), and running the VRChat SDK's validation, builds and uploads.
 
 ## Install
 
@@ -21,7 +21,8 @@ Then:
 3. Start Claude Code in the project folder and approve the `unity` MCP server.
 
 Requirements: Unity 2022.3, the VRChat SDK 3.4+, Node.js 18+ on `PATH`, and an MCP client such as Claude Code. The
-Av3Emulator tools need [Av3Emulator](https://github.com/lyuma/Av3Emulator) 3.4+.
+play-mode avatar tools need [Av3Emulator](https://github.com/lyuma/Av3Emulator) 3.4+ or
+[Gesture Manager](https://github.com/BlackStartx/VRC-Gesture-Manager) 3.9+ (used when no Av3Emulator runtime is running).
 
 <details>
 <summary>Installing from a private copy of this repository</summary>
@@ -49,7 +50,7 @@ or updating the package.
 | Editor | `unity_status`, `console_logs`, `refresh_assets`, `play_mode`, `execute_menu_item`, `invoke_static_method`, `editor_prefs`, `unity_dialog` |
 | Scene and assets | `hierarchy`, `find_objects`, `inspect_object`, `set_property`, `blendshapes`, `find_assets`, `select`, `capture_view` |
 | Avatar (edit mode) | `avatar_report`, `inspect_animator` (write defaults, condition/parameter checks, clip bindings vs. the avatar), `inspect_clip`, `av3_menu` |
-| Av3Emulator (play mode) | `av3_state`, `av3_set` (with read-back, VRCFury twins, hold), `av3_record`, `av3_menu` (with live values), `ft_set` (native face tracking simulation) |
+| Av3Emulator / Gesture Manager (play mode) | `av3_state`, `av3_set` (with read-back, VRCFury twins, hold), `av3_record`, `av3_menu` (with live values), `ft_set` (native face tracking simulation) |
 | Snapshots | `snapshot` (blendshapes, bones, parameters; diff with tolerances) |
 | VRChat SDK | `vrc_sdk_status`, `vrc_validate`, `vrc_performance`, `vrc_avatar_info`, `vrc_my_avatars`, `vrc_build`, `vrc_upload`, `vrc_update_avatar` |
 | Animator fixes | `edit_animator` (transitions, conditions, states, write defaults, parameters, layers) |
