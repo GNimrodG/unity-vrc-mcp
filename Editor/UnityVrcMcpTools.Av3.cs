@@ -36,7 +36,7 @@ namespace UnityVrcMcp.Editor
             if (path != null)
             {
                 var go = FindGameObject(path);
-                return go.GetComponent(type) ?? throw new ArgumentException($"No LyumaAv3Runtime on {path}.");
+                return RuntimeOn(go) ?? throw new ArgumentException($"No LyumaAv3Runtime on {path} or its emulator control child.");
             }
 
             var all = Object.FindObjectsOfType(type).Cast<Component>().Where(IsMainRuntime).ToList();
@@ -44,7 +44,37 @@ namespace UnityVrcMcp.Editor
             var local = all.Where(r => Get(r, "IsLocal") is bool l && l).ToList();
             if (local.Count == 1) return local[0];
             if (all.Count == 1) return all[0];
-            throw new ArgumentException("Several avatars are emulated; pass 'path': " + string.Join(" | ", all.Select(r => GetPath(r.transform))));
+            throw new ArgumentException("Several avatars are emulated; pass 'path' (the avatar): " +
+                                        string.Join(" | ", (local.Count > 0 ? local : all).Select(r => GetPath(AvatarRoot(r).transform))));
+        }
+
+        /// <summary>
+        /// The emulator runtime of an avatar. Av3Emulator 3.5+ puts it on a child object
+        /// ("&lt;avatar&gt; - AVATAR EMULATOR CONTROL", RuntimeOnChildObject); older versions on the avatar root.
+        /// </summary>
+        internal static Component RuntimeOn(GameObject go)
+        {
+            var type = FindType(RuntimeTypeName);
+            if (type == null || !go) return null;
+            var own = go.GetComponent(type);
+            if (own) return own;
+            foreach (Transform child in go.transform)
+            {
+                var c = child.GetComponent(type);
+                if (c && IsMainRuntime(c)) return c;
+            }
+
+            return null;
+        }
+
+        /// <summary>The avatar a runtime emulates (its descriptor's object), whether the runtime is on it or on a child.</summary>
+        internal static GameObject AvatarRoot(Component rt)
+        {
+            if (Get(rt, "avadesc") is Component d && d) return d.gameObject;
+            var descType = FindType(DescriptorType);
+            var parent = rt.transform.parent;
+            if (descType != null && !rt.GetComponent(descType) && parent && parent.GetComponent(descType)) return parent.gameObject;
+            return rt.gameObject;
         }
 
         // ---------- helpers ----------
@@ -175,7 +205,7 @@ namespace UnityVrcMcp.Editor
             var paramFilter = Str(a, "params");
             var layerFilter = Str(a, "layer");
             var names = (Arg(a, "names") as JArray)?.Select(x => x.ToString()).ToList();
-            var res = new JObject { ["avatar"] = GetPath(rt.transform) };
+            var res = new JObject { ["avatar"] = GetPath(AvatarRoot(rt).transform) };
 
             var inputs = new JObject();
             foreach (var (name, def) in Builtins())
@@ -363,7 +393,7 @@ namespace UnityVrcMcp.Editor
         static JToken Av3Set(JObject a)
         {
             var rt = FindRuntime(a);
-            var res = new JObject { ["avatar"] = GetPath(rt.transform) };
+            var res = new JObject { ["avatar"] = GetPath(AvatarRoot(rt).transform) };
             var release = Arg(a, "release");
             if (release != null)
             {
@@ -582,7 +612,7 @@ namespace UnityVrcMcp.Editor
             }
 
             if (_recSpec != null)
-                foreach (var kv in Capture(rt.gameObject, _recSpec).Values)
+                foreach (var kv in Capture(AvatarRoot(rt), _recSpec).Values)
                     d[kv.Key] = kv.Key.StartsWith("bone:", StringComparison.Ordinal) ? Show(kv.Key, kv.Value).ToString() : Math.Round(kv.Value[0], 1).ToString();
 
             foreach (var pi in GetPlayables(rt))
@@ -652,7 +682,7 @@ namespace UnityVrcMcp.Editor
                     EditorApplication.update += RecordTick;
                     if (Arg(a, "set") is JObject values)
                         _recEvents.Add("t=0.000s applied: " + string.Join(", ", Av3Apply(rt, values).Select(x => x.ToString())));
-                    return new JObject { ["recording"] = GetPath(rt.transform), ["tracked"] = _recLast.Count };
+                    return new JObject { ["recording"] = GetPath(AvatarRoot(rt).transform), ["tracked"] = _recLast.Count };
                 }
                 case "stop":
                 case "status":

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.3 - 2026-12-02
+
+- Av3Emulator 3.5+: the emulator's runtime lives on a child object of the avatar ("<avatar> - AVATAR EMULATOR CONTROL").
+  The Av3 tools, `ft_set` and `snapshot` now find it there when given the avatar's path, report the avatar itself,
+  and capture from the avatar root; with several emulated avatars the error lists the avatars to choose from.
+- Fixed: `ft_set` failed when two face tracking meshes share a name (a "Body" inside a clothing prefab); driven
+  blendshapes are now listed by their mesh's path under the avatar.
+
 ## 1.3.2 - 2026-11-30
 
 - Optional in-editor watcher (Tools > Unity VRC MCP > Auto-close one-button dialogs, off by default; or

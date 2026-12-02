@@ -229,7 +229,7 @@ namespace UnityVrcMcp.Editor
             var path = Str(a, "path");
             if (path != null) return FindGameObject(path);
             if (Application.isPlaying && FindType(RuntimeTypeName) != null)
-                return FindRuntime(a).gameObject;
+                return AvatarRoot(FindRuntime(a));
             var dt = FindType(DescriptorType);
             var avatars = dt == null ? new List<Component>() : AllRoots().SelectMany(r => r.GetComponentsInChildren(dt, false)).ToList();
             return avatars.Count == 1 ? avatars[0].gameObject : throw new ArgumentException("Pass 'path' (the avatar or object to snapshot).");
@@ -279,7 +279,7 @@ namespace UnityVrcMcp.Editor
             var paramGlobs = GlobArg(a, "params", out var allParams);
             if ((allParams || paramGlobs != null) && Application.isPlaying)
             {
-                var rt = FindType(RuntimeTypeName) != null ? root.GetComponent(FindType(RuntimeTypeName)) : null;
+                var rt = RuntimeOn(root);
                 if (rt)
                     foreach (var lp in LiveParams(rt).Values)
                         if (paramGlobs == null || paramGlobs.Any(g => g.IsMatch(lp.Name)))

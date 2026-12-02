@@ -107,7 +107,7 @@ namespace UnityVrcMcp.Editor
                         continue;
                     }
 
-                    sim.Shapes.Add(new FtShape { Renderer = smr, Index = idx, Name = $"{smr.name}/{kv.Key}", Keys = kv.Value, Original = smr.GetBlendShapeWeight(idx) });
+                    sim.Shapes.Add(new FtShape { Renderer = smr, Index = idx, Name = $"{MeshPath(smr, rt)}/{kv.Key}", Keys = kv.Value, Original = smr.GetBlendShapeWeight(idx) });
                 }
             }
 
@@ -143,6 +143,20 @@ namespace UnityVrcMcp.Editor
 
             sim.Notes.Add("Eyelids via face tracking, Viseme Blend Shape Face Tracking and non-Custom parameter behaviors are not simulated.");
             return sim;
+        }
+
+        /// <summary>The mesh's path under the avatar: names alone repeat (a "Body" in a clothing prefab).</summary>
+        static string MeshPath(Component smr, Component rt)
+        {
+            var root = AvatarRoot(rt).transform;
+            return smr.transform == root || !smr.transform.IsChildOf(root) ? smr.name : AnimationUtility.CalculateTransformPath(smr.transform, root);
+        }
+
+        static JObject ShapesJson(IEnumerable<FtShape> shapes)
+        {
+            var o = new JObject();
+            foreach (var s in shapes) o[s.Name] = R(s.Weight); // indexer: a mesh listed twice can't throw
+            return o;
         }
 
         static void FtAfterAnimation()
@@ -273,10 +287,10 @@ namespace UnityVrcMcp.Editor
             var driven = sim.Shapes.Where(s => s.Weight > 0.01f).OrderByDescending(s => s.Weight).ToList();
             var res = new JObject
             {
-                ["avatar"] = GetPath(rt.transform),
+                ["avatar"] = GetPath(AvatarRoot(rt).transform),
                 ["keys"] = new JObject(keys.Where(kv => Math.Abs(kv.Value) > 1e-4).Select(kv => new JProperty(kv.Key, R(kv.Value)))),
                 ["setup"] = $"{sim.Sets} blendshape set(s), {sim.Shapes.Count} mesh shapes, {sim.Forwards.Count} forwarded parameters, eyes {(sim.LeftEye ? sim.LeftEye.name : "-")}/{(sim.RightEye ? sim.RightEye.name : "-")}",
-                ["shapes"] = new JObject(driven.Take(Int(a, "limit", 40)).Select(s => new JProperty(s.Name, R(s.Weight)))),
+                ["shapes"] = ShapesJson(driven.Take(Int(a, "limit", 40))),
                 ["forwarded"] = new JObject(forwards.Properties().Where(p => Math.Abs(p.Value.Value<float>()) > 1e-4).Select(p => new JProperty(p.Name, R(p.Value.Value<float>())))),
                 ["eyes"] = sim.DriveEyes ? $"local rotation left {Euler(sim.LeftRotation)}, right {Euler(sim.RightRotation)}" : "not driven (no EyeLook* key)",
                 ["note"] = "Held every frame until the next ft_set or ft_set {stop: true}: blendshapes after animation, forwarded parameters before it.",
